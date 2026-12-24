@@ -84,8 +84,6 @@ CaptionLayout layoutCaption(const CaptionMeasurement& m,int offsetX,int offsetY)
     result.widthSource=m.hasMinimize?CaptionWidthSource::MinimizeButton:m.hasVisualMinimize?CaptionWidthSource::MeasuredCaption:m.hasCaptionGroup?CaptionWidthSource::CaptionGroup:m.requiresVisualWidth?CaptionWidthSource::Unavailable:CaptionWidthSource::SystemDefault;
     int anchor=m.hasMinimize?m.minimize.left:m.hasVisualMinimize?m.visualMinimize.left:m.hasCaptionGroup?m.controlsLeft:m.visible.right-3*width;
     int x=anchor-width+MulDiv(offsetX,m.dpi,96);
-    // Keep a manual horizontal adjustment from entering caption controls.
-    x=std::min(x,anchor-width);
     int y=title.top+MulDiv(offsetY,m.dpi,96);
     result.button={x,y,x+width,y+height};
     return result;

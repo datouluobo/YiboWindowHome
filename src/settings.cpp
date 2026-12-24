@@ -123,7 +123,7 @@ void status(Context& c,const std::wstring& message) {
         if(app&&app->id==c.draft.applications[size_t(c.selected)].id) {
             auto policy=resolveWindow(c.draft,model);
             hint=std::wstring(model.maximized?L" · 当前：最大化":L" · 当前：普通");
-            if(policy.allowed)hint+=L" · X="+std::to_wstring(std::min(0,policy.x))+L"，Y="+std::to_wstring(policy.y)+(policy.x>0?L"（X 超限按 0）":L"");
+            if(policy.allowed)hint+=L" · X="+std::to_wstring(policy.x)+L"，Y="+std::to_wstring(policy.y);
             hint+=L" · "+std::wstring(!app->enabled?L"应用禁用":!policy.allowed?L"不显示按钮":policy.ruleName.empty()?L"应用默认":L"命中“"+policy.ruleName+L"”");
         }
     }
@@ -259,11 +259,11 @@ void loadOffset(Context& c,int base,const Offset& offset) {
     set(c,base+1,std::to_wstring(shown.x));set(c,base+2,std::to_wstring(shown.y));EnableWindow(item(c,base+1),offset.custom);EnableWindow(item(c,base+2),offset.custom);
     offsetLabel(c,base,offset.custom);
 }
-bool integer(Context& c,int id,int& value,int maximum=500) {
+bool integer(Context& c,int id,int& value) {
     auto input=text(c,id);wchar_t* end{};long number=wcstol(input.c_str(),&end,10);
-    if(input.empty()||*end||number < -500||number>maximum)return false;value=int(number);return true;
+    if(input.empty()||*end||number < -500||number>500)return false;value=int(number);return true;
 }
-bool readOffset(Context& c,int base,Offset& offset) {offset.custom=checked(c,base);return !offset.custom||(integer(c,base+1,offset.x,0)&&integer(c,base+2,offset.y));}
+bool readOffset(Context& c,int base,Offset& offset) {offset.custom=checked(c,base);return !offset.custom||(integer(c,base+1,offset.x)&&integer(c,base+2,offset.y));}
 Application* selected(Context& c) {return c.selected>=0&&size_t(c.selected)<c.draft.applications.size()?&c.draft.applications[size_t(c.selected)]:nullptr;}
 WindowRule* selectedRule(Context& c) {auto app=selected(c);return app&&c.rule>=0&&size_t(c.rule)<app->rules.size()?&app->rules[size_t(c.rule)]:nullptr;}
 bool flush(Context& c,bool explain=true) {
@@ -281,9 +281,9 @@ bool flush(Context& c,bool explain=true) {
             valid=valid&&!next.name.empty()&&!next.className.empty()&&(next.titleMatch==TitleMatch::Any||!next.title.empty())&&readOffset(c,RuleNormal,next.normal)&&readOffset(c,RuleMax,next.maximized);
             if(valid){*rule=std::move(next);ListView_SetItemText(item(c,RuleList),c.rule,0,rule->name.data());}
         }
-    } else valid=integer(c,GlobalX,c.draft.offsetX,0)&&integer(c,GlobalY,c.draft.offsetY);
+    } else valid=integer(c,GlobalX,c.draft.offsetX)&&integer(c,GlobalY,c.draft.offsetY);
     if(valid&&c.pendingPositionName){if(!renamePositionRecord(c.draft,c.positionKey,text(c,PositionName))){if(explain)error(c,L"记录名称不能为空或超过 256 字。");return false;}c.pendingPositionName=false;}
-    if(!valid&&explain)error(c,L"请填写名称、类名和所需的标题条件。\r\n水平 X：-500 至 0，负数向左；正数会遮挡系统按钮，不能应用。\r\n垂直 Y：-500 至 500，负数向上、正数向下。");
+    if(!valid&&explain)error(c,L"请填写名称、类名和所需的标题条件。\r\n水平 X：-500 至 500，负数向左、正数向右。\r\n垂直 Y：-500 至 500，负数向上、正数向下。");
     return valid;
 }
 std::wstring recordSummary(Context& c,const std::wstring& key) {
@@ -578,7 +578,7 @@ void build(Context& c) {
     offsetRow(c,L"普通窗口：自定义",AppNormal,0,2);offsetRow(c,L"最大化：自定义",AppMax,0,2);
     action(AppNormal+7000,L"恢复继承",2);action(AppMax+7000,L"恢复继承",2);
     info(GlobalXLabel,L"水平 X（DIP）",5);edit(c,GlobalX,0,0,140,5,0,34);info(GlobalYLabel,L"垂直 Y（DIP）",5);edit(c,GlobalY,0,0,140,5,0,34);
-    info(GlobalHelp,L"未单独配置的应用继承全局按钮偏移。\r\n\r\n水平 X：-500 至 0，负数向左，0 与最小化按钮贴合。\r\n垂直 Y：-500 至 500，负数向上、正数向下。\r\n\r\n首次右键记录会自动建立应用条目。",5,0,true,148);
+    info(GlobalHelp,L"未单独配置的应用继承全局按钮偏移。\r\n\r\n水平 X：-500 至 500，负数向左、正数向右。\r\n垂直 Y：-500 至 500，负数向上、正数向下。\r\n\r\n首次右键记录会自动建立应用条目。",5,0,true,148);
     widget(c,L"BUTTON",L"开机自启",WS_TABSTOP|BS_AUTOCHECKBOX,0,0,280,40,Startup,7);
     widget(c,L"BUTTON",L"操作通知",WS_TABSTOP|BS_AUTOCHECKBOX,0,0,280,40,Notifications,7);
     info(RuleHelp,L"按窗口类型区分记录或排除对话框。日常使用可不配置；列表越靠前优先级越高。",3,3,true,44);
@@ -618,7 +618,7 @@ void command(Context& c,int id,int notification) {
         if(auto app=selected(c)){bool allowed=app->enabled&&(c.tab!=2||(selectedRule(c)&&selectedRule(c)->active&&!selectedRule(c)->exclude));EnableWindow(item(c,Preview),allowed);EnableWindow(item(c,PreviewMax),allowed);EnableWindow(item(c,AddPosition),app->enabled);EnableWindow(item(c,PreviewDesktop),app->enabled&&c.draft.records.contains(c.positionKey));}
         for(auto base:{AppNormal,AppMax,RuleNormal,RuleMax})offsetLabel(c,base,checked(c,base));
         InvalidateRect(item(c,CaptionCanvas),nullptr,TRUE);InvalidateRect(item(c,Nav),nullptr,TRUE);
-        status(c,valid?L"有未保存的更改；请预览对应状态，或保存生效。":L"字段未填完或超出范围（X -500～0；Y -500～500），暂不应用。");return;
+        status(c,valid?L"有未保存的更改；请预览对应状态，或保存生效。":L"字段未填完或超出范围（X 和 Y 均为 -500～500），暂不应用。");return;
     }
     // EN_UPDATE/EN_SETFOCUS and combo focus/dropdown notifications are not
     // commands to submit the form. In particular, '-' is valid while typing.

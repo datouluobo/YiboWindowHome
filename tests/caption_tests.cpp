@@ -22,8 +22,9 @@ int main() {
     check(native.source==home::CaptionSource::NonClient&&native.button.top==100&&native.button.bottom==140,"nonclient boundary supplies caption height");
     nc.client.top=100; auto fallback=home::layoutCaption(nc);
     check(fallback.source==home::CaptionSource::SystemMetrics&&fallback.button.bottom-fallback.button.top==23,"unknown caption uses stable system fallback");
-    auto adjusted=home::layoutCaption(m,500,5);
-    check(adjusted.button.right<=m.minimize.left&&adjusted.button.top==standard.button.top+5&&adjusted.button.bottom-adjusted.button.top==32,"manual offset preserves size and avoids caption controls");
+    auto scaledNative=m;scaledNative.dpi=120;
+    auto adjusted=home::layoutCaption(scaledNative,20,8);
+    check(adjusted.button.left==standard.button.left+25&&adjusted.button.right==standard.button.right+25&&adjusted.button.top==standard.button.top+10&&adjusted.button.bottom==standard.button.bottom+10,"positive offsets move the button right and down at the current DPI without resizing it");
     auto maximized=m; maximized.visible.top=0; maximized.minimize.top=0; maximized.minimize.bottom=30; auto max=home::layoutCaption(maximized);
     check(max.button.top==0&&max.button.bottom==30,"maximized caption aligns at screen top");
     auto group=custom; group.hasCaptionGroup=true; group.controlsLeft=3120; group.fallbackWidth=40;
