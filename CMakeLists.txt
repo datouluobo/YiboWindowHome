@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(YiboWindowHome VERSION 0.9.1 LANGUAGES CXX RC)
+project(YiboWindowHome VERSION 0.9.2 LANGUAGES CXX RC)
 add_executable(YiboWindowHome WIN32 src/main.cpp src/state.cpp src/displays.cpp src/placement.cpp src/caption.cpp src/visual_caption.cpp src/caption_style.cpp src/app.rc src/app-admin.manifest)
 target_compile_features(YiboWindowHome PRIVATE cxx_std_20)
 target_compile_definitions(YiboWindowHome PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

@@ -19,7 +19,7 @@ int wmain(int argc,wchar_t** argv) {
     home::Store store{std::filesystem::path(argv[1])/L"settings-state.json"};check(store.save(state),"isolated settings state initializes");
     HWND settings{};auto window=home::createSettings(instance,&settings,state,store,nullptr,nullptr,false);
     wchar_t windowTitle[256]{};GetWindowTextW(window,windowTitle,256);
-    check(std::wstring(windowTitle)==L"风钩 · YiboWindowHome 0.9.1","settings title shows Chinese and English names and version");
+    check(std::wstring(windowTitle)==L"风钩 · YiboWindowHome 0.9.2","settings title shows Chinese and English names and version");
     auto tab=[&](int selection){TabCtrl_SetCurSel(GetDlgItem(window,204),selection);NMHDR notification{GetDlgItem(window,204),204,TCN_SELCHANGE};SendMessageW(window,WM_NOTIFY,204,reinterpret_cast<LPARAM>(&notification));};
     auto shown=[&](int id){return (GetWindowLongPtrW(GetDlgItem(window,id),GWL_STYLE)&WS_VISIBLE)!=0;};
     check(TabCtrl_GetItemCount(GetDlgItem(window,204))==3&&shown(275)&&!shown(274),"three peer tabs keep records separate from button calibration");

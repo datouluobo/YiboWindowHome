@@ -758,7 +758,7 @@ HWND createSettings(HINSTANCE instance,HWND* slot,State& state,Store& store,void
     MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(sample,MONITOR_DEFAULTTOPRIMARY),&monitor);
     int width=std::min(rect.right-rect.left,monitor.rcWork.right-monitor.rcWork.left),height=std::min(rect.bottom-rect.top,monitor.rcWork.bottom-monitor.rcWork.top);
     Creation creation{c};
-    auto window=CreateWindowExW(0,L"YiboHome.Settings",L"风钩 · YiboWindowHome 0.9.1",style,monitor.rcWork.left+(monitor.rcWork.right-monitor.rcWork.left-width)/2,monitor.rcWork.top+(monitor.rcWork.bottom-monitor.rcWork.top-height)/2,width,height,nullptr,nullptr,instance,&creation);
+    auto window=CreateWindowExW(0,L"YiboHome.Settings",L"风钩 · YiboWindowHome 0.9.2",style,monitor.rcWork.left+(monitor.rcWork.right-monitor.rcWork.left-width)/2,monitor.rcWork.top+(monitor.rcWork.bottom-monitor.rcWork.top-height)/2,width,height,nullptr,nullptr,instance,&creation);
     if(creation.adopted)owner.release();
     if(slot)*slot=window;
     if(visible&&window){ShowWindow(window,SW_SHOW);if(!IsWindowVisible(window))ShowWindow(window,SW_SHOW);SetForegroundWindow(window);}return window;
