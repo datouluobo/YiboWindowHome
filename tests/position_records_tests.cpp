@@ -10,6 +10,43 @@ int wmain(int argc,wchar_t** argv) {
     auto scope=home::scopeKey(app);home::WindowRule rule;rule.id=home::newId(L"r-");rule.name=L"Editor";rule.className=L"Editor";app.rules.push_back(rule);
     auto ruleScope=home::scopeKey(app,rule.id);
     home::Record original;original.normal={100,100,900,700};original.actual=original.normal;original.work={0,0,1920,1040};original.monitor={0,0,1920,1080};original.device=L"DISPLAY1";original.savedAt=L"2026-10-29 00:00:00 UTC";
+    {
+        auto path=[](const std::wstring& version){return L"C:\\Tencent\\Androws\\Application\\"+version+L"\\Androws.exe";};
+        home::State history;
+        auto older=path(L"5.9.9999.1"),recent=path(L"5.10.8200.6974"),current=path(L"5.10.8400.6996");
+        history.records[older]=original;history.records[recent]=original;
+        home::migrateLegacyApplications(history);
+        check(history.applications.size()==2&&history.records.size()==2,"migration keeps versioned Androws captures separate");
+        home::ensureApplication(history,{path(L"5.10.8300.1"),L"Family!Main"});
+        auto& chosen=home::ensureApplication(history,{recent,L""});
+        auto chosenScope=home::scopeKey(chosen);
+        home::WindowMatch upgraded{{current,L""},L"Editor",L""};
+        check(home::resolveWindow(history,upgraded).recordKey==chosenScope,"equal timestamps prefer the numerically newer previous version");
+        auto olderScope=home::scopeKey(home::ensureApplication(history,{older,L""}));
+        history.records.at(olderScope).savedAt=L"2026-11-01 00:00:00 UTC";
+        check(home::resolveWindow(history,upgraded).recordKey==olderScope,"capture time takes precedence over version and list order");
+        chosen.rules.push_back(rule);auto target=home::scopeKey(chosen,rule.id);
+        auto latest=original;latest.savedAt=L"2026-12-21 02:18:41 UTC";
+        auto named=home::savePositionRecord(history,target,latest,true,L"Recent");
+        auto policy=home::resolveWindow(history,upgraded);
+        check(policy.allowed&&policy.recordKey==target&&home::activePositionKey(history,target)==named,"upgraded window resolves the active named rule position");
+        chosen.enabled=false;check(!home::resolveWindow(history,upgraded).allowed,"upgrade respects application disable");chosen.enabled=true;
+        auto deny=rule;deny.id=home::newId(L"r-");deny.exclude=true;chosen.rules.push_back(deny);
+        check(!home::resolveWindow(history,upgraded).allowed,"upgrade respects exclusions");
+        chosen.rules.pop_back();
+        auto next=history;home::ensureApplication(next,upgraded.identity);
+        auto savedScope=home::resolveWindow(next,upgraded).recordKey;
+        home::savePositionRecord(next,savedScope,latest,false);
+        home::Store upgradeStore{std::filesystem::path(argv[1])/L"androws.json"};
+        bool saved=upgradeStore.save(next);auto restored=upgradeStore.load();
+        check(saved&&restored.applications.size()==3&&restored.records.contains(olderScope)&&restored.records.contains(chosenScope)&&savedScope==target&&restored.records.contains(target)&&home::activePositionKey(restored,home::resolveWindow(restored,upgraded).recordKey)==named,"save and reload preserve history, rule scope and active choice");
+        check(!home::findApplication(history,{current,L"Family!Other"}),"AUMID never uses version fallback");
+        auto differentRoot=current;differentRoot[0]=L'D';
+        for(auto& invalid:{differentRoot,path(L"5.10.8400"),path(L"5.10.8400.1.2"),path(L"5.10.8400.x"),path(L"5.10..1"),path(L"5.8.1.1"),current+L".bak"})
+            check(!home::findApplication(history,{invalid,L""}),"reject other roots, malformed versions, downgrades and other executables");
+        home::Application exact;exact.path=home::normalizeAppPath(current);exact.id=L"a-exact";history.applications.push_back(exact);
+        check(home::resolveWindow(history,upgraded).appId==exact.id,"exact path wins even without a capture");
+    }
     auto entries=home::positionEntries(state,scope);
     check(entries.size()==1&&entries[0].isDefault&&entries[0].active&&!entries[0].record,"empty scope exposes a permanent default slot");
     home::savePositionRecord(state,scope,original,false);

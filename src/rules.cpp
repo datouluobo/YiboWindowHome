@@ -1,5 +1,7 @@
 #include "state.h"
 #include <algorithm>
+#include <array>
+#include <string_view>
 #include <cwctype>
 #include <objbase.h>
 #include <appmodel.h>
@@ -14,6 +16,58 @@ bool ambiguousIdentity(const State& state,const ApplicationIdentity& identity) {
     size_t matches{};
     for(const auto& app:state.applications)if(equal(app.path,identity.path)&&++matches>1)return true;
     return false;
+}
+struct AndrowsInstall {
+    std::wstring root;
+    std::array<unsigned,4> version{};
+};
+std::optional<AndrowsInstall> androwsInstall(const std::wstring& path) {
+    constexpr std::wstring_view exe=L"\\androws.exe";
+    if(path.size()<exe.size()||_wcsicmp(path.c_str()+path.size()-exe.size()+1,L"androws.exe")!=0)return {};
+    auto full=normalizeAppPath(path);
+    if(!full.ends_with(exe))return {};
+    auto end=full.size()-exe.size();
+    auto start=full.rfind(L'\\',end-1);
+    if(start==std::wstring::npos)return {};
+    AndrowsInstall install{full.substr(0,start)};
+    if(!install.root.ends_with(L"\\tencent\\androws\\application"))return {};
+    size_t i=start+1;
+    for(size_t index=0;index<install.version.size();++index) {
+        if(index&&full[i++]!=L'.')return {};
+        auto& part=install.version[index];
+        if(i>=end||full[i]<L'0'||full[i]>L'9')return {};
+        while(i<end&&full[i]>=L'0'&&full[i]<=L'9') {
+            unsigned digit=full[i++]-L'0';
+            if(part>(UINT_MAX-digit)/10)return {};
+            part=part*10+digit;
+        }
+    }
+    if(i!=end)return {};
+    return install;
+}
+const Application* previousAndrows(const State& state,const ApplicationIdentity& identity) {
+    if(!identity.aumid.empty())return nullptr;
+    auto current=androwsInstall(identity.path);
+    if(!current)return nullptr;
+    const Application* best=nullptr;
+    const Record* latest=nullptr;
+    std::array<unsigned,4> bestVersion{};
+    for(const auto& app:state.applications) {
+        if(!app.aumid.empty())continue;
+        auto old=androwsInstall(app.path);
+        if(!old||old->root!=current->root||old->version>=current->version)continue;
+        // Select one identity before applying its exclusions, offsets and rule scopes.
+        auto consider=[&](const std::wstring& scope) {
+            auto record=activePositionRecord(state,scope);
+            if(record&&(!latest||record->savedAt>latest->savedAt||
+                (record->savedAt==latest->savedAt&&old->version>bestVersion))) {
+                best=&app;latest=record;bestVersion=old->version;
+            }
+        };
+        consider(scopeKey(app));
+        for(const auto& rule:app.rules)if(rule.active&&!rule.exclude)consider(scopeKey(app,rule.id));
+    }
+    return best;
 }
 bool matches(const WindowRule& rule,const WindowMatch& window) {
     if(!rule.active||rule.className!=window.className)return false;
@@ -81,18 +135,21 @@ WindowMatch describeWindow(HWND window) {
     match.systemSafe=pid!=GetCurrentProcessId()&&GetAncestor(window,GA_ROOT)==window&&match.className!=L"Progman"&&match.className!=L"WorkerW"&&match.className!=L"Shell_TrayWnd"&&match.className!=L"Shell_SecondaryTrayWnd";
     return match;
 }
-const Application* findApplication(const State& state,const ApplicationIdentity& identity) {
+static const Application* lookupApplication(const State& state,const ApplicationIdentity& identity,bool allowUpgrade) {
     // AUMID keeps packaged applications stable across versioned install paths.
     if(!identity.aumid.empty())for(auto& app:state.applications)if(!app.aumid.empty()&&app.aumid==identity.aumid)return &app;
     if(ambiguousIdentity(state,identity))return nullptr;
     for(auto& app:state.applications)if(!identity.path.empty()&&equal(app.path,identity.path)&&(identity.aumid.empty()||app.aumid.empty()))return &app;
-    return nullptr;
+    return allowUpgrade?previousAndrows(state,identity):nullptr;
+}
+const Application* findApplication(const State& state,const ApplicationIdentity& identity) {
+    return lookupApplication(state,identity,true);
 }
 std::wstring scopeKey(const Application& app,const std::wstring& ruleId) {return app.id+L"/"+(ruleId.empty()?L"default":ruleId);}
-Application& ensureApplication(State& state,const ApplicationIdentity& identity,const std::wstring& name) {
+static Application& ensureApplicationImpl(State& state,const ApplicationIdentity& identity,const std::wstring& name,bool allowUpgrade) {
     ApplicationIdentity canonical{normalizeAppPath(identity.path),identity.aumid};
     if(ambiguousIdentity(state,canonical))throw std::runtime_error("ambiguous application identity");
-    if(auto app=findApplication(state,canonical)) {
+    if(auto app=lookupApplication(state,canonical,allowUpgrade)) {
         auto& existing=state.applications[size_t(app-state.applications.data())];
         if(!identity.aumid.empty()){existing.aumid=identity.aumid;auto updated=normalizeAppPath(identity.path);if(!updated.empty())existing.path=updated;}
         return existing;
@@ -101,6 +158,9 @@ Application& ensureApplication(State& state,const ApplicationIdentity& identity,
     Application app;app.id=newId(L"a-");app.path=path;app.aumid=identity.aumid;
     app.name=name.empty()?std::filesystem::path(path).stem().wstring():name;
     state.applications.push_back(std::move(app));return state.applications.back();
+}
+Application& ensureApplication(State& state,const ApplicationIdentity& identity,const std::wstring& name) {
+    return ensureApplicationImpl(state,identity,name,true);
 }
 Policy resolveWindow(const State& state,const WindowMatch& window) {
     Policy policy;policy.x=state.offsetX;policy.y=state.offsetY;
@@ -122,7 +182,8 @@ void migrateLegacyApplications(State& state) {
     std::vector<std::wstring> paths;
     for(auto& [key,record]:state.records)if(key.find(L'/')==std::wstring::npos||key.find(L':')!=std::wstring::npos)paths.push_back(key);
     for(auto& path:paths) {
-        auto& app=ensureApplication(state,{path,L""});auto key=scopeKey(app);
+        // Legacy paths are separate historical captures, not live upgrade lookups.
+        auto& app=ensureApplicationImpl(state,{path,L""},L"",false);auto key=scopeKey(app);
         auto node=state.records.extract(path);if(!state.records.contains(key)){node.key()=key;state.records.insert(std::move(node));}
     }
 }
